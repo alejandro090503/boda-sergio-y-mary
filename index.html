@@ -678,6 +678,8 @@ box-shadow:0 10px 30px -8px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,250,230,.8),0
 .puntual *{text-shadow:none!important}
 .puntual-ico{font-size:26px;color:#D4AF37;line-height:1}
 .puntual p{font-family:'Cormorant Garamond',serif;font-weight:600;font-size:18px;line-height:1.45;color:#F7E7CE;margin:0}
+.rsvp-busca{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.rsvp-busca .rsvp-input{width:100%;text-align:center}
 </style>
 </head>
 <body>
@@ -1470,7 +1472,7 @@ function initRSVP(){
   var ultimoGracias = null;
   window._rsvpRelang = function(){
     if(urlPara){ pintaEncabezado(); }
-    else if(noteEl){ noteEl.textContent = T('Abre el enlace personalizado que te enviaron para confirmar tu asistencia.','Open the personal link you were sent to confirm your attendance.'); }
+    else if(noteEl && noteEl.firstChild && noteEl.firstChild.nodeName === 'SPAN'){ noteEl.firstChild.textContent = T('Escribe el nombre que aparece en tu invitación para confirmar.','Type the name on your invitation to confirm.'); }
     pintaContador();
     if(fieldsEl.querySelector('.rsvp-input')) renderFields(fieldsEl.querySelectorAll('.rsvp-input').length);
     if(ultimoGracias && graciasEl.style.display !== 'none') mostrarGracias(ultimoGracias[0], ultimoGracias[1]);
@@ -1529,7 +1531,7 @@ function initRSVP(){
 
   pintaEncabezado();
 
-  if(urlPara){
+  function cargarInvitacion(){
     btnYes.disabled = true; btnNo.disabled = true;
     fetch(PANEL_API + '?nombre=' + encodeURIComponent(urlPara) + '&url_boda=' + encodeURIComponent(RSVP_URL))
       .then(function(r){ return r.json(); })
@@ -1569,14 +1571,59 @@ function initRSVP(){
         if(!frozen){ btnYes.disabled = false; btnNo.disabled = false; }
         applyFreeze();
       });
-  } else {
-    /* Sin link personalizado no hay invitación que actualizar */
+  }
+
+  if(urlPara){ cargarInvitacion(); }
+  else {
+    /* Sin ?i= (p. ej. Messenger abrió el link sin su parte final): en lugar de
+       dejar al invitado sin poder responder, que busque su invitación por el
+       nombre tal como está en el panel. Solo encuentra invitaciones que YA
+       existen; nunca crea una nueva. */
     btnConf.disabled = true; btnConf.style.opacity = '.55';
+    btnYes.disabled = true; btnNo.disabled = true;
     if(dispEl) dispEl.style.display = 'none';
     if(noteEl){
       noteEl.style.display = 'block';
-      noteEl.textContent = T('Abre el enlace personalizado que te enviaron para confirmar tu asistencia.',
-                             'Open the personal link you were sent to confirm your attendance.');
+      noteEl.innerHTML = '';
+      var txt = document.createElement('span');
+      txt.textContent = T('Escribe el nombre que aparece en tu invitación para confirmar.','Type the name on your invitation to confirm.');
+      var fila = document.createElement('div'); fila.className = 'rsvp-busca';
+      var inp = document.createElement('input'); inp.className = 'rsvp-input'; inp.type = 'text'; inp.autocomplete = 'name';
+      inp.placeholder = T('Ej. Familia López','e.g. López Family');
+      var btnB = document.createElement('button'); btnB.type = 'button'; btnB.className = 'rsvp-toggle-btn';
+      btnB.textContent = T('Buscar mi invitación','Find my invitation');
+      fila.appendChild(inp); fila.appendChild(btnB);
+      noteEl.appendChild(txt); noteEl.appendChild(fila);
+      var buscar = function(){
+        var n = inp.value.replace(/\s+/g,' ').trim();
+        if(n.length < 3 || /[%_\\]/.test(n)){ setFeedback(T('Escribe tu nombre completo, como aparece en tu invitación.','Please type your full name as it appears on your invitation.'), ROJO); return; }
+        btnB.disabled = true; setFeedback('');
+        fetch(PANEL_API + '?nombre=' + encodeURIComponent(n) + '&url_boda=' + encodeURIComponent(RSVP_URL))
+          .then(function(r){ return r.json(); })
+          .then(function(resp){
+            var d = resp && resp.invitado;
+            btnB.disabled = false;
+            if(!d || !d.nombre){
+              setFeedback(T('No encontramos ese nombre. Escríbelo tal como aparece en tu invitación o pide a los anfitriones tu enlace.','We could not find that name. Type it exactly as on your invitation or ask the hosts for your link.'), ROJO);
+              return;
+            }
+            urlPara = d.nombre;
+            if(typeof d.pases === 'number' && d.pases > 0 && d.pases <= 20) pasesAsignados = d.pases;
+            noteEl.style.display = 'none';
+            btnConf.disabled = false; btnConf.style.opacity = '';
+            /* Recargar = su link personal */
+            try{
+              var b = new TextEncoder().encode(d.nombre + '|' + pasesAsignados + '|0'), bin = '';
+              for(var k=0;k<b.length;k++) bin += String.fromCharCode(b[k]);
+              var tk = btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+              history.replaceState(null, '', location.pathname + '?i=' + tk + location.hash);
+            }catch(e){}
+            cargarInvitacion();
+          })
+          .catch(function(){ btnB.disabled = false; setFeedback(T('Sin conexión. Intenta de nuevo.','No connection. Please try again.'), ROJO); });
+      };
+      btnB.addEventListener('click', buscar);
+      inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); buscar(); } });
     }
     applyFreeze();
   }
