@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/i/(.*\\.[a-zA-Z0-9]{1,5})",
+      "destination": "/$1"
+    },
+    {
       "source": "/((?!.*\\.[a-z0-9]{1,5}$).*)",
       "destination": "/index.html"
     }
